@@ -228,7 +228,48 @@
   bottom: 0;
   left: 0;
   overflow: hidden;
-  background: #000;
+  background: var(--color-navy);
+}
+
+.stage-backdrop {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(65% 75% at 72% 32%, rgba(52, 68, 89, 0.75) 0%, rgba(24, 33, 46, 0.3) 55%, rgba(13, 13, 13, 1) 100%),
+    linear-gradient(135deg, #18212e 0%, #0d0d0d 100%);
+  transition: background 0.45s ease;
+}
+
+.stage-backdrop-art {
+  position: absolute;
+  top: -10%;
+  right: 4%;
+  width: 56%;
+  height: 78%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.stage-backdrop-art.is-visible {
+  opacity: 1;
+}
+
+.stage-backdrop-art img {
+  max-width: 62%;
+  max-height: 62%;
+  object-fit: contain;
+  opacity: 0.28;
+  filter: blur(2px) drop-shadow(0 12px 32px rgba(0, 0, 0, 0.65));
+  transform: scale(1.04);
 }
 
 .stage-video {
@@ -240,8 +281,14 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  background: #000;
+  background: transparent;
   z-index: 0;
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+
+.stage-video.is-playing {
+  opacity: 1;
 }
 
 /* Two crossed gradients rather than one: the vertical pass anchors the rail
@@ -489,6 +536,32 @@
 
 .player-error-overlay .state-message {
   margin-bottom: 1.2rem;
+}
+
+.player-loading {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: rgba(13, 13, 13, 0.35);
+}
+
+.player-loading.is-visible {
+  display: flex;
+}
+
+.player-loading-text {
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
 }
 
 /* Screen-shape adaptations (tile sizes, gutters, short/narrow/ultra-wide

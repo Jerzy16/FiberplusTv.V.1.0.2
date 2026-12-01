@@ -247,6 +247,17 @@
   display: block;
 }
 
+.channel-card.focused .channel-card-media.has-logo {
+  background: var(--color-navy);
+  border-radius: var(--radius-sm);
+  padding: 0.25rem 0.4rem;
+}
+
+.channel-card.focused .channel-card-media.has-logo .channel-card-logo {
+  max-width: 90%;
+  max-height: 100%;
+}
+
 /* "No signal" placeholder for channels whose playlist entry carries no logo,
  * or whose logo failed to load. It fills the media box, so it is switched off
  * by `.has-logo` rather than layered under the image: as an absolutely-
@@ -259,23 +270,63 @@
   bottom: 0;
   left: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  color: var(--color-text-dim);
+  padding: 0.25rem 0.45rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(135deg, rgba(52, 68, 89, 0.72) 0%, rgba(24, 33, 46, 0.92) 100%);
+  color: var(--color-white);
+  overflow: hidden;
 }
 
-/* Sized off the logo band rather than in rem, so the placeholder keeps the
- * same visual weight as a real logo on every panel. Width is capped too: the
- * mark is landscape (273x199), so on a short band the height alone would let
- * it run into the tile's edges. */
-.channel-card-fallback svg {
-  height: 62%;
-  width: auto;
-  max-width: 72%;
+.channel-card-badge {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  color: var(--color-white);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+.channel-card-tag {
+  margin-top: 0.2rem;
+  max-width: 100%;
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.channel-card-media.is-loading .channel-card-fallback {
+  animation: channel-cover-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes channel-cover-pulse {
+  0%, 100% {
+    opacity: 0.92;
+  }
+  50% {
+    opacity: 0.58;
+  }
 }
 
 .channel-card-media.has-logo .channel-card-fallback {
   display: none;
+}
+
+.channel-card.focused .channel-card-fallback {
+  background: linear-gradient(135deg, rgba(24, 33, 46, 0.12) 0%, rgba(52, 68, 89, 0.22) 100%);
+  border-color: rgba(24, 33, 46, 0.2);
+}
+
+.channel-card.focused .channel-card-badge {
+  text-shadow: none;
 }
 
 .channel-card-name {

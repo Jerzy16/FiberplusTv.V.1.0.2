@@ -57,6 +57,18 @@ var PlayerPage = (function () {
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
   }
 
+  function setLoading(isLoading, message) {
+    var el = document.getElementById("player-loading");
+    if (!el) return;
+    if (isLoading) {
+      var textEl = el.querySelector(".player-loading-text");
+      if (textEl) textEl.textContent = message || "Cargando canal...";
+      el.classList.add("is-visible");
+    } else {
+      el.classList.remove("is-visible");
+    }
+  }
+
   function updatePlayButton(state) {
     var btn = document.getElementById("player-toggle-play");
     if (!btn) return;
@@ -179,6 +191,7 @@ var PlayerPage = (function () {
         VideoEngine.init(existingVideo);
         VideoEngine.onStateChange(updatePlayButton);
         VideoEngine.onError(showError);
+        VideoEngine.onLoading(setLoading);
         VideoEngine.load(url);
         showControls();
         SpatialNav.focusSelector("#player-toggle-play", existingPage);
@@ -189,6 +202,10 @@ var PlayerPage = (function () {
       document.getElementById("app").innerHTML =
         '<div class="player-page" id="player-page">' +
           '<video id="video-player" class="player-video" autoplay></video>' +
+          '<div class="player-loading" id="player-loading" aria-live="polite">' +
+            '<div class="spinner"></div>' +
+            '<div class="player-loading-text">Cargando canal...</div>' +
+          "</div>" +
           '<div class="player-top">' +
             '<button class="icon-btn" onclick="App.exitPlayer()" title="Volver">' + Icons.back(20) + "</button>" +
             '<div class="player-title">' + renderTitleHtml(channel) + "</div>" +
@@ -204,6 +221,7 @@ var PlayerPage = (function () {
       VideoEngine.init(document.getElementById("video-player"));
       VideoEngine.onStateChange(updatePlayButton);
       VideoEngine.onError(showError);
+      VideoEngine.onLoading(setLoading);
       VideoEngine.load(url);
 
       document.getElementById("player-toggle-play").addEventListener("click", function () {

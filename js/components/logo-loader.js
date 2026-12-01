@@ -1,5 +1,7 @@
 var LogoLoader = (function () {
-  var retryDelays = [300, 3000];
+  var MAX_ACTIVE_LOADS = 6;
+  var LOAD_PACING_MS = 35;
+  var retryDelays = [300, 2500];
   var queue = [];
   var activeLoads = 0;
   var lastLoadStartedAt = 0;
@@ -20,14 +22,54 @@ var LogoLoader = (function () {
     return "https://imagecdn.app/v2/image/" + encodeURIComponent(url) + "?width=240";
   }
 
+  function setMediaState(image, stateClass) {
+    if (!image || !image.parentNode) return;
+    image.parentNode.className = stateClass
+      ? "channel-card-media " + stateClass
+      : "channel-card-media";
+  }
+
   function markLoaded(image) {
-    if (image.parentNode) image.parentNode.className = "channel-card-media has-logo";
+    setMediaState(image, "has-logo");
+  }
+
+  function pickNextIndex() {
+    var viewportWidth = window.innerWidth || 1280;
+    var center = viewportWidth / 2;
+    var bestIndex = -1;
+    var bestScore = Infinity;
+
+    for (var i = queue.length - 1; i >= 0; i -= 1) {
+      var item = queue[i];
+      if (!item || !item.image || !document.body.contains(item.image)) {
+        queue.splice(i, 1);
+      }
+    }
+
+    for (var j = 0; j < queue.length; j += 1) {
+      var card = queue[j].image.parentNode;
+      if (!card || !card.getBoundingClientRect) {
+        if (bestIndex === -1) bestIndex = j;
+        continue;
+      }
+      var rect = card.getBoundingClientRect();
+      var visible = rect.right > -160 && rect.left < viewportWidth + 160;
+      var cardCenter = (rect.left + rect.right) / 2;
+      var distance = Math.abs(cardCenter - center);
+      var score = (visible ? 0 : 100000) + distance;
+      if (score < bestScore) {
+        bestScore = score;
+        bestIndex = j;
+      }
+    }
+
+    return bestIndex;
   }
 
   function pump() {
-    if (pumpTimer || !queue.length || activeLoads >= 3) return;
+    if (pumpTimer || !queue.length || activeLoads >= MAX_ACTIVE_LOADS) return;
 
-    var delay = 120 - (now() - lastLoadStartedAt);
+    var delay = LOAD_PACING_MS - (now() - lastLoadStartedAt);
     if (delay > 0) {
       pumpTimer = setTimeout(function () {
         pumpTimer = null;
@@ -36,7 +78,10 @@ var LogoLoader = (function () {
       return;
     }
 
-    var item = queue.shift();
+    var nextIndex = pickNextIndex();
+    if (nextIndex === -1) return;
+
+    var item = queue.splice(nextIndex, 1)[0];
     if (!item || !document.body.contains(item.image)) {
       pump();
       return;
@@ -68,6 +113,11 @@ var LogoLoader = (function () {
     activeLoads += 1;
     lastLoadStartedAt = now();
     imageCache[source] = { status: "loading", url: url };
+    setMediaState(image, "is-loading");
+
+    try {
+      image.referrerPolicy = "no-referrer";
+    } catch (e) {}
 
     image.onload = function () {
       image.onload = null;
@@ -91,6 +141,7 @@ var LogoLoader = (function () {
         queueRetry(item, retryDelay, item.attempt === 1);
       } else {
         imageCache[source] = { status: "failed", url: null };
+        setMediaState(image, "");
       }
       pump();
     };
@@ -99,7 +150,15 @@ var LogoLoader = (function () {
   }
 
   function useCachedImage(image, source, cached) {
-    if (cached.status === "failed") return;
+    if (cached.status === "failed") {
+      setMediaState(image, "");
+      return;
+    }
+    setMediaState(image, "is-loading");
+    try {
+      image.referrerPolicy = "no-referrer";
+    } catch (e) {}
+
     image.onload = function () {
       image.onload = null;
       image.onerror = null;
@@ -110,6 +169,7 @@ var LogoLoader = (function () {
       image.onerror = null;
       if (imageCache[source] === cached) delete imageCache[source];
       image.logoQueued = false;
+      setMediaState(image, "");
       enqueueImage(image);
     };
     image.src = cached.url;
@@ -131,12 +191,25 @@ var LogoLoader = (function () {
     }
 
     queue.push({ image: image, source: source, attempt: 0 });
-    pump();
+  }
+
+  function bindScrollPump(container) {
+    if (!container || container._logoScrollBound) return;
+    container._logoScrollBound = true;
+    var scrollTimer = null;
+    container.addEventListener("scroll", function () {
+      if (scrollTimer) return;
+      scrollTimer = setTimeout(function () {
+        scrollTimer = null;
+        pump();
+      }, 60);
+    }, { passive: true });
   }
 
   return {
     enqueue: function (container) {
       if (!container || !container.querySelectorAll) return;
+      bindScrollPump(container);
       var images = container.querySelectorAll("img[data-logo]");
       for (var index = 0; index < images.length; index += 1) {
         enqueueImage(images[index]);
