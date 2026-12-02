@@ -3,9 +3,9 @@ var VideoEngine = (function () {
   var TRANSIENT_STATUS_CODES = [403, 404, 429, 500, 502, 503, 504];
   var TRANSIENT_RETRY_DELAYS = [1000, 2000, 3000, 4000, 5000];
   var MAX_NETWORK_RETRIES = 4;
-  var MAX_NATIVE_SRC_RETRIES = 2;
+  var MAX_NATIVE_SRC_RETRIES = 5;
   var MAX_MEDIA_RECOVERIES = 2;
-  var SWITCH_SETTLE_DELAY_MS = 450;
+  var SWITCH_SETTLE_DELAY_MS = 300;
   var NATIVE_STARTUP_TIMEOUT_MS = 18000;
   var HLS_STARTUP_TIMEOUT_MS = 18000;
   var hls = null;
@@ -22,7 +22,10 @@ var VideoEngine = (function () {
   var startupTimeouts = 0;
   var generation = 0;
   var currentUrl = null;
+  var activePlaybackUrl = null;
   var usingNativeHls = false;
+  var usingXtreamTs = false;
+  var triedTsFallback = false;
   var triedHlsFallback = false;
   var resumeAtLiveEdge = false;
   var hasReportedError = false;
@@ -60,6 +63,15 @@ var VideoEngine = (function () {
       if (!isCurrent(token) || !currentUrl || hasReportedError) return;
       console.warn("Playback startup timed out (" + (isNative ? "native" : "hls.js") + ")");
 
+      if (usingXtreamTs && currentUrl && !triedTsFallback) {
+        triedTsFallback = true;
+        usingXtreamTs = false;
+        startupTimeouts = 0;
+        clearVideoSource();
+        startNativePlayback(currentUrl, token);
+        return;
+      }
+
       if (isNative && isM3u8(currentUrl) && !triedHlsFallback && canUseHlsJs()) {
         triedHlsFallback = true;
         startupTimeouts = 0;
@@ -73,7 +85,7 @@ var VideoEngine = (function () {
         notifyLoading(true, "Reconectando canal...");
         if (isNative) {
           clearVideoSource();
-          startNativePlayback(currentUrl, token);
+          startNativePlayback(activePlaybackUrl || currentUrl, token);
         } else if (hls) {
           startHlsPlayback(currentUrl, token);
         }
@@ -95,6 +107,12 @@ var VideoEngine = (function () {
     mediaRecoveries = 0;
     startupTimeouts = 0;
     notifyLoading(false);
+  }
+
+  function handleTimeUpdate() {
+    if (video && video.currentTime > 0 && startupTimer) {
+      handlePlaybackStarted();
+    }
   }
 
   function resizeVideo() {
@@ -126,6 +144,21 @@ var VideoEngine = (function () {
     return userAgent.indexOf("web0s") !== -1 ||
       userAgent.indexOf("webos") !== -1 ||
       typeof window.PalmSystem !== "undefined";
+  }
+
+  function isRealWebOS() {
+    var userAgent = (navigator.userAgent || "").toLowerCase();
+    var isSimulator = userAgent.indexOf("electron") !== -1 ||
+      userAgent.indexOf("simulator") !== -1;
+    return isWebOS() && !isSimulator;
+  }
+
+  function toXtreamTsUrl(url) {
+    if (!url) return null;
+    if (/\/live\/[^/]+\/[^/]+\/\d+\.m3u8(?:[?#]|$)/i.test(url)) {
+      return url.replace(/\.m3u8(?=[?#]|$)/i, ".ts");
+    }
+    return null;
   }
 
   function isM3u8(url) {
@@ -178,17 +211,26 @@ var VideoEngine = (function () {
 
   function scheduleNativeRetry(token) {
     if (networkRetries >= MAX_NETWORK_RETRIES) {
+      if (usingXtreamTs && currentUrl && !triedTsFallback) {
+        triedTsFallback = true;
+        usingXtreamTs = false;
+        networkRetries = 0;
+        clearVideoSource();
+        startNativePlayback(currentUrl, token);
+        return;
+      }
       reportError("No se pudo reproducir este canal.");
       return;
     }
 
     networkRetries += 1;
+    clearStartupTimer();
     clearRetryTimer();
     retryTimer = setTimeout(function () {
       retryTimer = null;
       if (!isCurrent(token) || !currentUrl) return;
       clearVideoSource();
-      startNativePlayback(currentUrl, token);
+      startNativePlayback(activePlaybackUrl || currentUrl, token);
     }, retryDelay(networkRetries));
   }
 
@@ -207,6 +249,17 @@ var VideoEngine = (function () {
     }
 
     if (code === 4) {
+      if (usingXtreamTs && currentUrl && !triedTsFallback) {
+        triedTsFallback = true;
+        usingXtreamTs = false;
+        nativeSrcRetries = 0;
+        clearStartupTimer();
+        clearRetryTimer();
+        clearVideoSource();
+        startNativePlayback(currentUrl, token);
+        return;
+      }
+
       var hasNativeHlsSupport = !!(
         video &&
         video.canPlayType &&
@@ -228,6 +281,7 @@ var VideoEngine = (function () {
       }
 
       if (nativeSrcRetries < MAX_NATIVE_SRC_RETRIES) {
+        var waitMs = TRANSIENT_RETRY_DELAYS[nativeSrcRetries] || retryDelay(nativeSrcRetries + 1);
         nativeSrcRetries += 1;
         clearStartupTimer();
         clearRetryTimer();
@@ -235,8 +289,8 @@ var VideoEngine = (function () {
           retryTimer = null;
           if (!isCurrent(token) || !currentUrl) return;
           clearVideoSource();
-          startNativePlayback(currentUrl, token);
-        }, retryDelay(nativeSrcRetries));
+          startNativePlayback(activePlaybackUrl || currentUrl, token);
+        }, waitMs);
         return;
       }
 
@@ -259,6 +313,7 @@ var VideoEngine = (function () {
 
   function startNativePlayback(url, token) {
     if (!video || !isCurrent(token)) return;
+    activePlaybackUrl = url;
     usingNativeHls = isM3u8(url);
     video.src = url;
     video.load();
@@ -432,7 +487,9 @@ var VideoEngine = (function () {
     clearLoadTimer();
     clearStartupTimer();
     currentUrl = null;
+    activePlaybackUrl = null;
     usingNativeHls = false;
+    usingXtreamTs = false;
     resumeAtLiveEdge = false;
     hasReportedError = false;
     if (hls) {
@@ -446,6 +503,9 @@ var VideoEngine = (function () {
     if (!video) return;
     video.removeEventListener("play", notifyStateChange);
     video.removeEventListener("playing", handlePlaybackStarted);
+    video.removeEventListener("loadeddata", handlePlaybackStarted);
+    video.removeEventListener("canplay", handlePlaybackStarted);
+    video.removeEventListener("timeupdate", handleTimeUpdate);
     video.removeEventListener("pause", notifyStateChange);
     video.removeEventListener("volumechange", notifyStateChange);
     video.removeEventListener("error", handleNativeError);
@@ -465,6 +525,9 @@ var VideoEngine = (function () {
       if (!video) return;
       video.addEventListener("play", notifyStateChange);
       video.addEventListener("playing", handlePlaybackStarted);
+      video.addEventListener("loadeddata", handlePlaybackStarted);
+      video.addEventListener("canplay", handlePlaybackStarted);
+      video.addEventListener("timeupdate", handleTimeUpdate);
       video.addEventListener("pause", notifyStateChange);
       video.addEventListener("volumechange", notifyStateChange);
       video.addEventListener("error", handleNativeError);
@@ -484,6 +547,7 @@ var VideoEngine = (function () {
       nativeSrcRetries = 0;
       mediaRecoveries = 0;
       startupTimeouts = 0;
+      triedTsFallback = false;
       triedHlsFallback = false;
       if (!video) {
         console.error("VideoEngine is not initialized");
@@ -497,6 +561,12 @@ var VideoEngine = (function () {
 
       function beginPlayback() {
         if (!isCurrent(token) || !video) return;
+        var tsUrl = isRealWebOS() ? toXtreamTsUrl(url) : null;
+        if (tsUrl) {
+          usingXtreamTs = true;
+          startNativePlayback(tsUrl, token);
+          return;
+        }
         if (isM3u8(url) && supportsNativeHls()) {
           startNativePlayback(url, token);
         } else if (isM3u8(url) && canUseHlsJs()) {
@@ -568,6 +638,8 @@ var VideoEngine = (function () {
     onLoading: function (handler) {
       loadingHandler = handler;
     },
-    isWebOS: isWebOS
+    isWebOS: isWebOS,
+    isRealWebOS: isRealWebOS,
+    toXtreamTsUrl: toXtreamTsUrl
   };
 })();

@@ -53,6 +53,8 @@ var HomePage = (function () {
     if (video) {
       video.classList.remove("is-playing");
       video.onplaying = null;
+      video.onloadeddata = null;
+      video.oncanplay = null;
       video.onerror = null;
       video.pause();
       if (video.hasAttribute("src")) video.removeAttribute("src");
@@ -67,13 +69,17 @@ var HomePage = (function () {
       previewHls.destroy();
       previewHls = null;
     }
+    video.muted = true;
+    video.volume = 0;
     video.pause();
     if (video.hasAttribute("src")) video.removeAttribute("src");
     video.load();
 
     var instance = new Hls({
-      enableWorker: true,
+      enableWorker: false,
       lowLatencyMode: false,
+      liveSyncDurationCount: 2,
+      maxBufferLength: 10,
       backBufferLength: 10,
       manifestLoadingMaxRetry: 1,
       levelLoadingMaxRetry: 1,
@@ -84,6 +90,8 @@ var HomePage = (function () {
     instance.attachMedia(video);
     instance.on(Hls.Events.MANIFEST_PARSED, function () {
       if (token !== previewGeneration || previewHls !== instance) return;
+      video.muted = true;
+      video.volume = 0;
       var playPromise = video.play();
       if (playPromise && playPromise.catch) playPromise.catch(function () {});
     });
@@ -108,23 +116,41 @@ var HomePage = (function () {
     var token = previewGeneration;
     previewUrl = url;
 
-    video.onplaying = function () {
+    function revealVideoIfReady() {
       if (token !== previewGeneration) return;
       if (video.videoWidth > 0) {
         video.classList.add("is-playing");
       }
-    };
+    }
+
+    video.onplaying = revealVideoIfReady;
+    video.onloadeddata = revealVideoIfReady;
+    video.oncanplay = revealVideoIfReady;
 
     var isHls = /\.m3u8(?:[?#]|$)/i.test(url);
-    var canPlayNative = !!(video.canPlayType && video.canPlayType("application/vnd.apple.mpegurl"));
+    var tsUrl = VideoEngine.isRealWebOS && VideoEngine.isRealWebOS() && VideoEngine.toXtreamTsUrl
+      ? VideoEngine.toXtreamTsUrl(url)
+      : null;
+    var playUrl = tsUrl || url;
+    var canPlayNative = VideoEngine.isWebOS() ||
+      !!(video.canPlayType && video.canPlayType("application/vnd.apple.mpegurl"));
 
-    if (isHls && !canPlayNative && window.Hls && Hls.isSupported()) {
+    if (isHls && !tsUrl && !canPlayNative && window.Hls && Hls.isSupported()) {
       startPreviewHls(video, url, token);
       return;
     }
 
     video.onerror = function () {
       if (token !== previewGeneration) return;
+      if (tsUrl && video.src !== url) {
+        video.muted = true;
+        video.volume = 0;
+        video.src = url;
+        video.load();
+        var fallbackPromise = video.play();
+        if (fallbackPromise && fallbackPromise.catch) fallbackPromise.catch(function () {});
+        return;
+      }
       if (isHls && window.Hls && Hls.isSupported()) {
         video.onerror = null;
         startPreviewHls(video, url, token);
@@ -133,7 +159,9 @@ var HomePage = (function () {
       }
     };
 
-    video.src = url;
+    video.muted = true;
+    video.volume = 0;
+    video.src = playUrl;
     video.load();
     var playPromise = video.play();
     if (playPromise && playPromise.catch) playPromise.catch(function () {});
@@ -195,6 +223,12 @@ var HomePage = (function () {
     }
 
     updateStageBackdrop(channel);
+
+    stopPreview();
+    previewTimer = setTimeout(function () {
+      previewTimer = null;
+      startPreview(channel);
+    }, immediatePreview ? 350 : 1200);
   }
 
   function syncFocusedCard() {
@@ -232,14 +266,13 @@ var HomePage = (function () {
       Store.setNavHandler(null);
       SpatialNav.clear();
 
-      document.getElementById("app").innerHTML = StateMessage.fullscreen(
-        StateMessage.loading("Obteniendo canales de " + provider.name + "...")
-      );
-
       var channels = Store.getCachedChannels(provider.id) ||
         (provider.requiresAuth ? AuthService.getStoredChannels(provider.id) : null);
 
       if (!channels) {
+        document.getElementById("app").innerHTML = StateMessage.fullscreen(
+          StateMessage.loading("Obteniendo canales de " + provider.name + "...")
+        );
         try {
           var session = provider.requiresAuth ? AuthService.getSession(provider.id) : {};
           channels = await IptvService.fetchForProvider(provider, session || {});

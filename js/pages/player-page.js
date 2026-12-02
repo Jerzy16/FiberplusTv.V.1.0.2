@@ -1,5 +1,6 @@
 var PlayerPage = (function () {
   var controlsTimer = null;
+  var loadingDelayTimer = null;
   var providerId = null;
   var currentUrl = null;
   var railOpen = false;
@@ -57,13 +58,19 @@ var PlayerPage = (function () {
     if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
   }
 
-  function setLoading(isLoading, message) {
+  function setLoading(isLoading) {
     var el = document.getElementById("player-loading");
+    if (loadingDelayTimer) {
+      clearTimeout(loadingDelayTimer);
+      loadingDelayTimer = null;
+    }
     if (!el) return;
     if (isLoading) {
-      var textEl = el.querySelector(".player-loading-text");
-      if (textEl) textEl.textContent = message || "Cargando canal...";
-      el.classList.add("is-visible");
+      loadingDelayTimer = setTimeout(function () {
+        loadingDelayTimer = null;
+        var currentEl = document.getElementById("player-loading");
+        if (currentEl) currentEl.classList.add("is-visible");
+      }, 350);
     } else {
       el.classList.remove("is-visible");
     }
@@ -202,9 +209,8 @@ var PlayerPage = (function () {
       document.getElementById("app").innerHTML =
         '<div class="player-page" id="player-page">' +
           '<video id="video-player" class="player-video" autoplay></video>' +
-          '<div class="player-loading" id="player-loading" aria-live="polite">' +
-            '<div class="spinner"></div>' +
-            '<div class="player-loading-text">Cargando canal...</div>' +
+          '<div class="player-loading" id="player-loading" aria-hidden="true">' +
+            '<div class="player-loading-bar"></div>' +
           "</div>" +
           '<div class="player-top">' +
             '<button class="icon-btn" onclick="App.exitPlayer()" title="Volver">' + Icons.back(20) + "</button>" +
@@ -237,6 +243,10 @@ var PlayerPage = (function () {
       if (controlsTimer) {
         clearTimeout(controlsTimer);
         controlsTimer = null;
+      }
+      if (loadingDelayTimer) {
+        clearTimeout(loadingDelayTimer);
+        loadingDelayTimer = null;
       }
       railOpen = false;
       Store.setOnBack(null);
